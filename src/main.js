@@ -30,8 +30,39 @@ let regenerate = false; // new groove at the next loop start
 const repeats = createRepeatPlanner();
 let repeatPlan = null; // beat repeat planned for the current bar
 
+// --- staying awake ---------------------------------------------------------------
+// A web page can't keep generating audio with the phone locked: the browser
+// pauses its scripts. So while playing we keep the screen on instead.
+
+let wakeLock = null;
+
+async function keepAwake(on) {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    if (on && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {
+    // Refused (low battery mode, page not visible): nothing to do
+  }
+}
+
+// The browser drops the wake lock whenever the page is hidden; take it back,
+// and wake the audio up, when it's visible again.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !clock?.playing) return;
+  audio.ctx.resume();
+  keepAwake(true);
+});
+
 function ensureAudio() {
   if (audio) return;
+  // iOS: play like a music app, so the silent switch doesn't mute it
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
   audio = createAudio();
   audio.setKit(state.kit);
   clock = createClock(audio.ctx, {
@@ -76,11 +107,13 @@ async function toggle() {
   if (clock.playing) {
     clock.stop();
     audio.clearRepeat();
+    keepAwake(false);
   } else {
     await audio.ctx.resume();
     regenerate = false;
     newGroove();
     clock.start();
+    keepAwake(true);
   }
   el.start.setAttribute('aria-pressed', String(clock.playing));
   el.start.setAttribute('aria-label', clock.playing ? 'Stop' : 'Start');

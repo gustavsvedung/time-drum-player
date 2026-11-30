@@ -60,6 +60,14 @@ export function createClock(ctx, { getBpm, getSwing, onStep }) {
 
   function tick() {
     if (!playing) return;
+    // After the page has been asleep, skip the missed beats instead of
+    // playing them all at once.
+    const behind = ctx.currentTime - gridTime;
+    if (behind > 0.1) {
+      const skip = Math.ceil(behind / (60 / getBpm())) * 4;
+      gridTime += (skip * 60) / getBpm() / 4;
+      step += skip;
+    }
     while (gridTime < ctx.currentTime + LOOKAHEAD) {
       const dur = 60 / getBpm() / 4;
       onStep(step, gridTime + swingOffset(step, getSwing()) * dur, dur);
