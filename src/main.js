@@ -82,6 +82,7 @@ function onStep(step, time, stepDur) {
   if (regenerate && step % state.pattern.length === 0) {
     regenerate = false;
     newGroove();
+    updateMedia();
   }
   if (step % 4 === 0) beat = performer.beat(step, state.adLib, state.bpm);
   if (step % 16 === 0) repeatPlan = repeats.planBar(state.adLib);
@@ -102,6 +103,50 @@ function flashLed(time, downbeat) {
   }, delay);
 }
 
+// --- lock screen / Control Center ------------------------------------------------
+
+const media = 'mediaSession' in navigator ? navigator.mediaSession : null;
+
+/** Square cover art drawn in the panel's style: the orange start button on the panel. */
+function artwork(size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f3ef';
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = '#ff5a1f';
+  g.beginPath();
+  g.arc(size / 2, size / 2, size * 0.3, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#191918';
+  g.font = `700 ${Math.round(size * 0.09)}px Helvetica Neue, Helvetica, Arial, sans-serif`;
+  g.fillText('time', size * 0.08, size * 0.14);
+  return { src: c.toDataURL('image/png'), sizes: `${size}x${size}`, type: 'image/png' };
+}
+let covers = null;
+
+function updateMedia() {
+  if (!media) return;
+  const playing = !!clock?.playing;
+  media.playbackState = playing ? 'playing' : 'paused';
+  if (!playing && !media.metadata) return;
+  covers ??= [artwork(256), artwork(512)];
+  media.metadata = new MediaMetadata({
+    title: `time · ${state.bpm} bpm`,
+    artist: state.kit + (state.simple ? ', simple' : ''),
+    album: state.pattern?.style ?? '',
+    artwork: covers,
+  });
+}
+
+if (media) {
+  const play = () => { if (!clock?.playing) toggle(); };
+  const stop = () => { if (clock?.playing) toggle(); };
+  for (const [action, fn] of [['play', play], ['pause', stop], ['stop', stop]]) {
+    try { media.setActionHandler(action, fn); } catch { /* action not supported here */ }
+  }
+}
+
 async function toggle() {
   ensureAudio();
   if (clock.playing) {
@@ -117,6 +162,7 @@ async function toggle() {
   }
   el.start.setAttribute('aria-pressed', String(clock.playing));
   el.start.setAttribute('aria-label', clock.playing ? 'Stop' : 'Start');
+  updateMedia();
 }
 
 function syncSlider(input) {
@@ -131,6 +177,7 @@ el.tempo.addEventListener('input', () => {
   el.bpm.textContent = state.bpm;
   syncSlider(el.tempo);
 });
+el.tempo.addEventListener('change', updateMedia); // when the slider is let go
 
 el.adLib.addEventListener('input', () => {
   state.adLib = el.adLib.value / 100;
@@ -141,6 +188,7 @@ el.kit.addEventListener('click', () => {
   state.kit = state.kit === 'electronic' ? 'acoustic' : 'electronic';
   el.kit.setAttribute('aria-checked', String(state.kit === 'electronic'));
   audio?.setKit(state.kit);
+  updateMedia();
 });
 
 // Takes effect at the start of the next loop while playing, or on the next start.
@@ -148,6 +196,7 @@ el.simple.addEventListener('click', () => {
   state.simple = !state.simple;
   el.simple.setAttribute('aria-checked', String(state.simple));
   if (clock?.playing) regenerate = true;
+  updateMedia();
 });
 
 document.addEventListener('keydown', (e) => {
