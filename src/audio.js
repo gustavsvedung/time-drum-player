@@ -56,6 +56,8 @@ export function createAudio() {
   return {
     ctx,
     ready,
+    /** The acoustic kit itself, for the tuning panel */
+    acoustic,
     setKit(name) {
       kit = name;
       applyKit();

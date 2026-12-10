@@ -1,0 +1,19 @@
+{
+  "voices": {
+    "kick": {"level": 1, "close": 1, "oh": 0.45, "maxLen": 1, "damp": [0.09, 0.11], "room": 0.05, "lowpass": 6500, "pan": 0},
+    "snare": {"level": 1.9, "close": 1, "oh": 0.8, "maxLen": 1.2, "damp": [0.07, 0.11], "room": 0.24, "lowpass": 8500, "pan": -0.05},
+    "rim": {"level": 2.6, "close": 1, "oh": 0.7, "maxLen": 0.8, "damp": [0.05, 0.08], "room": 0.26, "pan": -0.05},
+    "hatClosed": {"level": 0.54, "close": 1, "oh": 0.55, "maxLen": 0.5, "damp": [0.05, 0.06], "room": 0.03, "pan": -0.45},
+    "hatOpen": {"level": 0.45, "close": 1, "oh": 0.55, "maxLen": 1.2, "damp": [0.18, 0.18], "room": 0.03, "pan": -0.45, "samples": "hatQuarter"},
+    "tomHigh": {"level": 0.85, "close": 1, "oh": 0.7, "maxLen": 1.8, "damp": [0.1, 0.16], "room": 0.2, "pan": -0.25},
+    "tomMid": {"level": 0.95, "close": 1, "oh": 0.7, "maxLen": 1.8, "damp": [0.1, 0.18], "room": 0.2, "pan": 0.15},
+    "tomLow": {"level": 0.72, "close": 1, "oh": 0.7, "maxLen": 1.8, "damp": [0.12, 0.2], "room": 0.18, "pan": 0.45},
+    "ride": {"level": 0.4, "close": 1, "oh": 0.4, "maxLen": 5, "damp": [1.1, 1.5], "room": 0.04, "pan": 0.5},
+    "crash": {"level": 0.6, "close": 1, "oh": 0.3, "maxLen": 3, "damp": [0.35, 0.5], "room": 0.03, "pan": -0.4},
+    "crashLong": {"level": 0.45, "close": 1, "oh": 0.8, "maxLen": 8, "damp": [3.5, 1.5], "room": 0.05, "lowpass": 7000, "pan": -0.4, "samples": "crash", "rate": 0.6, "sustain": [0.25, 5, 10]},
+    "crash2": {"level": 0.25, "close": 1, "oh": 0.3, "maxLen": 3.5, "damp": [0.5, 0.6], "room": 0.03, "pan": 0.3},
+    "crashLong2": {"level": 0.26, "close": 1, "oh": 0.8, "maxLen": 8, "damp": [3.5, 1.5], "room": 0.05, "lowpass": 7000, "pan": 0.3, "samples": "crash2", "rate": 0.65, "sustain": [0.25, 4, 8]}
+  },
+  "room": {"level": 0.9, "size": 0.38, "tone": 5200},
+  "bus": {"input": 0.42, "warmth": 2.5, "box": -2.5, "top": -5, "drive": 1.5, "threshold": -10, "ratio": 2, "output": 1.35}
+}

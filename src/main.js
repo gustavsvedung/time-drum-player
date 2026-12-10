@@ -206,6 +206,19 @@ document.addEventListener('keydown', (e) => {
   toggle();
 });
 
+// T opens the acoustic kit tuning panel. Local development only: saving needs serve.py.
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+let tuner = null;
+document.addEventListener('keydown', async (e) => {
+  if (!LOCAL || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof HTMLSelectElement) return;
+  if (e.code === 'Escape') tuner?.close();
+  if (e.code !== 'KeyT') return;
+  await audio.ready;
+  tuner ??= (await import('./tuner.js')).createTuner(audio, () => state.kit);
+  tuner.toggle();
+});
+
 // Created up front (suspended until the first press) so the samples load right away.
 ensureAudio();
 

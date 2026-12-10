@@ -6,32 +6,25 @@
 // repeated notes never sound identical.
 
 const SAMPLE_ROOT = 'samples/';
+const MIX_URL = new URL('./acoustic-mix.json', import.meta.url);
 
-// level: mix trim           close/oh: microphone blend
-// maxLen: seconds kept      damp: [hold, decay time constant] towel-style damping / shortened ring
-// room: reverb send         lowpass: per-voice tone (Hz)
-// pan: close-mic position, -1 left .. 1 right, from the drummer's seat (matches the overheads)
-// samples: borrow another voice's recordings   rate: playback speed (below 1 = lower and longer)
-// sustain: [from s, dB per s, max dB] lifts the tail so the cymbal decays more slowly
-const VOICES = {
-  kick:      { level: 1.0,  close: 1.0, oh: 0.45, maxLen: 1.0, damp: [0.09, 0.11], room: 0.05, lowpass: 6500, pan: 0 },
-  snare:     { level: 1.9,  close: 1.0, oh: 0.8,  maxLen: 1.2, damp: [0.07, 0.11], room: 0.24, lowpass: 8500, pan: -0.05 },
-  rim:       { level: 2.6,  close: 1.0, oh: 0.7,  maxLen: 0.8, damp: [0.05, 0.08], room: 0.26, pan: -0.05 },
-  hatClosed: { level: 0.54, close: 1.0, oh: 0.55, maxLen: 0.5, damp: [0.05, 0.06], room: 0.03, pan: -0.45 },
-  // Open hat recordings to choose from with samples: 'hatQuarter' (quarter open: tight, bright "tss"),
-  // 'hatOpen' (half open: darker, washier) or 'hatWide' (fully open: big and long, try level 0.55)
-  hatOpen:   { level: 0.45, close: 1.0, oh: 0.55, maxLen: 1.2, damp: [0.18, 0.18], room: 0.03, pan: -0.45, samples: 'hatQuarter' },
-  tomHigh:   { level: 0.85, close: 1.0, oh: 0.7,  maxLen: 1.8, damp: [0.1, 0.16], room: 0.2, pan: -0.25 },
-  tomMid:    { level: 0.95, close: 1.0, oh: 0.7,  maxLen: 1.8, damp: [0.1, 0.18], room: 0.2, pan: 0.15 },
-  tomLow:    { level: 0.72, close: 1.0, oh: 0.7,  maxLen: 1.8, damp: [0.12, 0.2], room: 0.18, pan: 0.45 },
-  ride:      { level: 0.4, close: 1.0, oh: 0.4,  maxLen: 5.0, damp: [1.1, 1.5], room: 0.04, pan: 0.5 },
-  crash:     { level: 0.6, close: 1.0, oh: 0.3,  maxLen: 3.0, damp: [0.35, 0.5], room: 0.03, pan: -0.4 },
-  // The slow-groove crash: the same cymbal played lower and left to hang over the bar
-  crashLong: { level: 0.45,close: 1.0, oh: 0.8,  maxLen: 8.0, damp: [3.5, 1.5], room: 0.05, lowpass: 7000, pan: -0.4, samples: 'crash', rate: 0.6, sustain: [0.25, 5, 10] },
-  // Second cymbal: a 17" sizzle crash on the drummer's right. Its rivets keep it ringing on their own.
-  crash2:     { level: 0.25, close: 1.0, oh: 0.3,  maxLen: 3.5, damp: [0.5, 0.6], room: 0.03, pan: 0.3 },
-  crashLong2: { level: 0.26,close: 1.0, oh: 0.8,  maxLen: 8.0, damp: [3.5, 1.5], room: 0.05, lowpass: 7000, pan: 0.3, samples: 'crash2', rate: 0.65, sustain: [0.25, 4, 8] },
-};
+// The mix lives in acoustic-mix.json (press T on localhost for the tuning panel).
+//
+// voices, one entry per drum:
+//   level: mix trim           close/oh: microphone blend (the overheads carry the recorded room)
+//   maxLen: seconds kept      damp: [hold, decay time constant] towel-style damping / shortened ring
+//   room: reverb send         lowpass: per-voice tone (Hz), leave out for none
+//   pan: close-mic position, -1 left .. 1 right, from the drummer's seat (matches the overheads)
+//   samples: borrow another voice's recordings, e.g. for hatOpen 'hatQuarter' (quarter open, tight),
+//            'hatOpen' (half open, washier) or 'hatWide' (fully open, long)
+//   rate: playback speed (below 1 = lower and longer)
+//   sustain: [from s, dB per s, max dB] lifts the tail so the cymbal decays more slowly
+// room: level (send return), size (reverb time, s), tone (lowpass, Hz)
+// bus:  input gain, warmth (dB at 170 Hz), box (dB at 420 Hz), top (dB above 8 kHz),
+//       drive (tape saturation), threshold (dB) and ratio of the glue compressor, output gain
+
+// Fields that are baked into the mixed sample buffers; changing them rebuilds the voice.
+const BAKED = ['samples', 'close', 'oh', 'pan', 'maxLen', 'sustain'];
 
 // Voices the electronic patterns use that a drum kit doesn't have
 const ALIAS = { clap: ['snare', 0.9], cowbell: ['rim', 0.9] };
@@ -52,7 +45,8 @@ function softClipCurve(k) {
 }
 
 /** A short, dark room: a few early reflections and a fast filtered-noise tail. */
-function roomImpulse(ctx, seconds = 0.5, rt60 = 0.38) {
+function roomImpulse(ctx, rt60 = 0.38) {
+  const seconds = Math.max(0.3, rt60 * 1.35);
   const sr = ctx.sampleRate;
   const len = Math.floor(seconds * sr);
   const buf = ctx.createBuffer(2, len, sr);
@@ -112,109 +106,160 @@ function mixTake(ctx, close, oh, spec) {
 /**
  * @param {BaseAudioContext} ctx
  * @param {AudioNode} out
- * @returns {{ trigger(voice: string, time: number, vel: number): void, ready: Promise<void> }}
  */
 export function createAcousticKit(ctx, out) {
+  /** @type {{ voices: Record<string, object>, room: object, bus: object }} */
+  let mix = null;
+  const smooth = (param, value) => param.setTargetAtTime(value, ctx.currentTime, 0.02);
+
   // --- kit bus: tone -> saturation -> glue compression -------------------------
   const bus = ctx.createGain();
-  bus.gain.value = 0.42;
 
   const warmth = ctx.createBiquadFilter();
   warmth.type = 'peaking';
   warmth.frequency.value = 170;
   warmth.Q.value = 0.8;
-  warmth.gain.value = 2.5;
 
   const boxCut = ctx.createBiquadFilter();
   boxCut.type = 'peaking';
   boxCut.frequency.value = 420;
   boxCut.Q.value = 1.1;
-  boxCut.gain.value = -2.5;
 
   const top = ctx.createBiquadFilter();
   top.type = 'highshelf';
   top.frequency.value = 8000;
-  top.gain.value = -5;
 
   const tape = ctx.createWaveShaper();
-  tape.curve = softClipCurve(1.5);
   tape.oversample = '2x';
+  let drive = null;
 
   const glue = ctx.createDynamicsCompressor();
-  glue.threshold.value = -10;
   glue.knee.value = 6;
-  glue.ratio.value = 2;
   glue.attack.value = 0.012;
   glue.release.value = 0.14;
 
   const makeup = ctx.createGain();
-  makeup.gain.value = 1.35;
 
   bus.connect(warmth).connect(boxCut).connect(top).connect(tape).connect(glue).connect(makeup).connect(out);
 
+  function applyBus(b) {
+    smooth(bus.gain, b.input);
+    smooth(warmth.gain, b.warmth);
+    smooth(boxCut.gain, b.box);
+    smooth(top.gain, b.top);
+    if (b.drive !== drive) {
+      drive = b.drive;
+      tape.curve = softClipCurve(Math.max(0.05, drive));
+    }
+    smooth(glue.threshold, b.threshold);
+    smooth(glue.ratio, b.ratio);
+    smooth(makeup.gain, b.output);
+  }
+
   // --- room -----------------------------------------------------------------------
   const room = ctx.createConvolver();
-  room.buffer = roomImpulse(ctx);
+  let roomSize = null;
   const roomTone = ctx.createBiquadFilter();
   roomTone.type = 'lowpass';
-  roomTone.frequency.value = 5200;
   const roomLevel = ctx.createGain();
-  roomLevel.gain.value = 0.9;
   room.connect(roomTone).connect(roomLevel).connect(bus);
+
+  function applyRoom(r) {
+    if (r.size !== roomSize) {
+      roomSize = r.size;
+      room.buffer = roomImpulse(ctx, roomSize);
+    }
+    smooth(roomTone.frequency, r.tone);
+    smooth(roomLevel.gain, r.level);
+  }
 
   // --- per-voice strips --------------------------------------------------------------
   const strips = {};
-  for (const [name, spec] of Object.entries(VOICES)) {
+
+  function strip(name) {
+    if (strips[name]) return strips[name];
     const input = ctx.createGain();
-    input.gain.value = spec.level;
-    let tail = input;
-    if (spec.lowpass) {
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = spec.lowpass;
-      lp.Q.value = 0.5;
-      input.connect(lp);
-      tail = lp;
-    }
-    tail.connect(bus);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.5;
     const send = ctx.createGain();
-    send.gain.value = spec.room;
-    tail.connect(send).connect(room);
-    strips[name] = input;
+    input.connect(lp).connect(bus);
+    lp.connect(send).connect(room);
+    return (strips[name] = { input, lp, send });
+  }
+
+  function applyStrip(name, spec) {
+    const s = strip(name);
+    smooth(s.input.gain, spec.level);
+    smooth(s.lp.frequency, spec.lowpass ?? ctx.sampleRate / 2); // none = wide open
+    smooth(s.send.gain, spec.room);
   }
 
   // --- samples ------------------------------------------------------------------------
   /** @type {Record<string, { takes: { buffer: AudioBuffer }[], lift: number, last: number }[]>} */
   const kit = {};
+  const built = {}; // voice -> signature of the baked fields it was built with
+  const building = {}; // voice -> build counter, so only the latest build lands
+  let manifest = null;
+
+  const decode = async (path) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await fetch(SAMPLE_ROOT + path);
+        if (!res.ok) throw new Error(`sample ${path}: ${res.status}`);
+        return await ctx.decodeAudioData(await res.arrayBuffer());
+      } catch (err) {
+        if (attempt >= 3) throw err;
+        await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
+      }
+    }
+  };
+
+  const signature = (spec) => JSON.stringify(BAKED.map((k) => spec[k]));
+
+  async function buildVoice(voice, spec) {
+    const run = (building[voice] = (building[voice] ?? 0) + 1);
+    const sig = signature(spec);
+    const layers = manifest[spec.samples ?? voice];
+    if (!layers) return;
+    const loaded = await Promise.all(layers.map(async (takes) => {
+      const mixed = await Promise.all(takes.map(async (take) => {
+        const [close, oh] = await Promise.all([decode(take.close), decode(take.oh)]);
+        return mixTake(ctx, close, oh, spec);
+      }));
+      return { takes: mixed, peak: Math.max(...mixed.map((m) => m.peak)), lift: 1, last: -1 };
+    }));
+    if (run !== building[voice]) return; // a newer build has started
+    const loudest = loaded[loaded.length - 1].peak;
+    for (const layer of loaded) layer.lift = Math.pow(loudest / layer.peak, LEVEL_LIFT);
+    kit[voice] = loaded;
+    built[voice] = sig;
+  }
+
+  /**
+   * Applies a whole mix. Gains, filters, sends, damping and rate change at once;
+   * voices whose baked fields changed are rebuilt from their samples.
+   * @returns {Promise<void>} resolves when any rebuilds are done
+   */
+  function setMix(next) {
+    mix = next;
+    applyBus(mix.bus);
+    applyRoom(mix.room);
+    const builds = [];
+    for (const [voice, spec] of Object.entries(mix.voices)) {
+      applyStrip(voice, spec);
+      if (built[voice] !== signature(spec)) builds.push(buildVoice(voice, spec));
+    }
+    return Promise.all(builds).then(() => {});
+  }
 
   async function load() {
-    const manifest = await (await fetch(SAMPLE_ROOT + 'manifest.json')).json();
-    const decode = async (path) => {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const res = await fetch(SAMPLE_ROOT + path);
-          if (!res.ok) throw new Error(`sample ${path}: ${res.status}`);
-          return await ctx.decodeAudioData(await res.arrayBuffer());
-        } catch (err) {
-          if (attempt >= 3) throw err;
-          await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
-        }
-      }
-    };
-    await Promise.all(Object.entries(VOICES).map(async ([voice, spec]) => {
-      const layers = manifest[spec.samples ?? voice];
-      if (!layers) return;
-      const loaded = await Promise.all(layers.map(async (takes) => {
-        const mixed = await Promise.all(takes.map(async (take) => {
-          const [close, oh] = await Promise.all([decode(take.close), decode(take.oh)]);
-          return mixTake(ctx, close, oh, spec);
-        }));
-        return { takes: mixed, peak: Math.max(...mixed.map((m) => m.peak)), lift: 1, last: -1 };
-      }));
-      const loudest = loaded[loaded.length - 1].peak;
-      for (const layer of loaded) layer.lift = Math.pow(loudest / layer.peak, LEVEL_LIFT);
-      kit[voice] = loaded;
-    }));
+    const [m, settings] = await Promise.all([
+      fetch(SAMPLE_ROOT + 'manifest.json').then((r) => r.json()),
+      fetch(MIX_URL, { cache: 'no-store' }).then((r) => r.json()),
+    ]);
+    manifest = m;
+    await setMix(settings);
   }
 
   let openHat = null;
@@ -227,7 +272,7 @@ export function createAcousticKit(ctx, out) {
     }
     const layers = kit[voice];
     if (!layers) return;
-    const spec = VOICES[voice];
+    const spec = mix.voices[voice];
     vel = Math.min(1, Math.max(0.02, vel));
 
     // Velocity layer, with a little dither so neighbouring layers blend
@@ -250,7 +295,7 @@ export function createAcousticKit(ctx, out) {
     src.playbackRate.value = (spec.rate ?? 1) * (1 + (Math.random() - 0.5) * 0.008);
     const g = ctx.createGain();
     g.gain.setValueAtTime(level, time);
-    src.connect(g).connect(strips[voice]);
+    src.connect(g).connect(strips[voice].input);
     src.start(time);
 
     if (spec.damp) {
@@ -265,5 +310,13 @@ export function createAcousticKit(ctx, out) {
     }
   }
 
-  return { trigger, ready: load() };
+  return {
+    trigger,
+    ready: load(),
+    setMix,
+    /** A copy of the mix in use */
+    getMix: () => structuredClone(mix),
+    /** Sample sets in the manifest, for voices that borrow recordings */
+    sampleSets: () => Object.keys(manifest ?? {}),
+  };
 }
