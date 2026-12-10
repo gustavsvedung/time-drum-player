@@ -19,6 +19,7 @@ const MIX_URL = new URL('./acoustic-mix.json', import.meta.url);
 //            'hatOpen' (half open, washier) or 'hatWide' (fully open, long)
 //   rate: playback speed (below 1 = lower and longer)
 //   sustain: [from s, dB per s, max dB] lifts the tail so the cymbal decays more slowly
+// mics: master close and oh levels, multiplying every voice's own (rebuilds the kit)
 // room: level (send return), size (reverb time, s), tone (lowpass, Hz)
 // bus:  input gain, warmth (dB at 170 Hz), box (dB at 420 Hz), top (dB above 8 kHz),
 //       drive (tape saturation), threshold (dB) and ratio of the glue compressor, output gain
@@ -215,11 +216,13 @@ export function createAcousticKit(ctx, out) {
     }
   };
 
-  const signature = (spec) => JSON.stringify(BAKED.map((k) => spec[k]));
+  const signature = (spec) => JSON.stringify([BAKED.map((k) => spec[k]), mix.mics]);
 
-  async function buildVoice(voice, spec) {
+  async function buildVoice(voice, voiceSpec) {
     const run = (building[voice] = (building[voice] ?? 0) + 1);
-    const sig = signature(spec);
+    const sig = signature(voiceSpec);
+    // The master mic levels scale each voice's own blend
+    const spec = { ...voiceSpec, close: voiceSpec.close * mix.mics.close, oh: voiceSpec.oh * mix.mics.oh };
     const layers = manifest[spec.samples ?? voice];
     if (!layers) return;
     const loaded = await Promise.all(layers.map(async (takes) => {
@@ -243,6 +246,7 @@ export function createAcousticKit(ctx, out) {
    */
   function setMix(next) {
     mix = next;
+    mix.mics ??= { close: 1, oh: 1 };
     applyBus(mix.bus);
     applyRoom(mix.room);
     const builds = [];

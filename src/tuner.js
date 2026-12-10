@@ -54,8 +54,12 @@ const sec = (v) => `${v.toFixed(2)} s`;
 const num = (v) => v.toFixed(2);
 const signedDb = (v) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
 
-// Kit-wide controls: [label, section, key, min, max, step, format]
+// Kit-wide controls: [label, section, key, min, max, step, format, baked]
 const KIT = [
+  ['Mics, all drums', [
+    ['close', 'mics', 'close', 0, 2, 0.01, db, true],
+    ['overheads', 'mics', 'oh', 0, 2, 0.01, db, true],
+  ]],
   ['Room', [
     ['amount', 'room', 'level', 0, 2, 0.01, num],
     ['size', 'room', 'size', 0.15, 1.5, 0.01, sec],
@@ -192,8 +196,8 @@ export function createTuner(audio, getKit) {
 
     for (const [title, controls] of KIT) {
       scroll.append(h(title));
-      for (const [label, section, key, min, max, step, format] of controls) {
-        scroll.append(slider(label, mix[section][key], min, max, step, format, (v) => { mix[section][key] = v; }));
+      for (const [label, section, key, min, max, step, format, baked] of controls) {
+        scroll.append(slider(label, mix[section][key], min, max, step, format, (v) => { mix[section][key] = v; }, baked));
       }
     }
 

@@ -13,13 +13,8 @@ def format_mix(mix):
     """One voice per line, so the file stays readable and diffs stay small."""
     one = lambda v: json.dumps(v, separators=(", ", ": "))
     voices = ",\n".join(f'    "{name}": {one(spec)}' for name, spec in mix["voices"].items())
-    return (
-        "{\n"
-        f'  "voices": {{\n{voices}\n  }},\n'
-        f'  "room": {one(mix["room"])},\n'
-        f'  "bus": {one(mix["bus"])}\n'
-        "}\n"
-    )
+    rest = "".join(f',\n  "{key}": {one(value)}' for key, value in mix.items() if key != "voices")
+    return f'{{\n  "voices": {{\n{voices}\n  }}{rest}\n}}\n'
 
 
 class Server(http.server.ThreadingHTTPServer):

@@ -14,6 +14,7 @@
     "crash2": {"level": 0.25, "close": 1, "oh": 0.3, "maxLen": 3.5, "damp": [0.5, 0.6], "room": 0.03, "pan": 0.3},
     "crashLong2": {"level": 0.26, "close": 1, "oh": 0.8, "maxLen": 8, "damp": [3.5, 1.5], "room": 0.05, "lowpass": 7000, "pan": 0.3, "samples": "crash2", "rate": 0.65, "sustain": [0.25, 4, 8]}
   },
+  "mics": {"close": 1, "oh": 1},
   "room": {"level": 0.9, "size": 0.38, "tone": 5200},
   "bus": {"input": 0.42, "warmth": 2.5, "box": -2.5, "top": -5, "drive": 1.5, "threshold": -10, "ratio": 2, "output": 1.35}
 }
