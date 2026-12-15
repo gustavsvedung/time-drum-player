@@ -9,6 +9,7 @@ const state = {
   adLib: 0, // 0..1, read live by the performer
   kit: 'acoustic',
   simple: false, // keep it simple: plain, common grooves
+  cool: false, // make it cool: a flavour on the drum mix, new each time it's switched on
   pattern: null,
 };
 
@@ -19,6 +20,7 @@ const el = {
   adLib: document.getElementById('adlib'),
   kit: document.getElementById('kit'),
   simple: document.getElementById('simple'),
+  cool: document.getElementById('cool'),
   led: document.getElementById('led'),
 };
 
@@ -65,6 +67,7 @@ function ensureAudio() {
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
   audio = createAudio();
   audio.setKit(state.kit);
+  audio.setBpm(state.bpm);
   clock = createClock(audio.ctx, {
     getBpm: () => state.bpm,
     getSwing: () => ({ amount: state.pattern?.swing ?? 0, unit: state.pattern?.swingUnit ?? 16 }),
@@ -175,6 +178,7 @@ el.start.addEventListener('click', toggle);
 el.tempo.addEventListener('input', () => {
   state.bpm = Math.round(el.tempo.value);
   el.bpm.textContent = state.bpm;
+  audio?.setBpm(state.bpm);
   syncSlider(el.tempo);
 });
 el.tempo.addEventListener('change', updateMedia); // when the slider is let go
@@ -204,6 +208,15 @@ document.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLButtonElement) return; // native button activation handles it
   e.preventDefault();
   toggle();
+});
+
+// Every switch-on rolls a new flavour; switching off lets echoes and rooms ring out.
+el.cool.addEventListener('click', () => {
+  ensureAudio();
+  state.cool = !state.cool;
+  el.cool.setAttribute('aria-checked', String(state.cool));
+  const flavour = audio.setCool(state.cool);
+  if (flavour) console.info(`time: cool / ${flavour}`);
 });
 
 // T opens the acoustic kit tuning panel. Local development only: saving needs serve.py.

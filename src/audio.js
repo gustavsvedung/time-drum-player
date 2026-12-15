@@ -1,10 +1,11 @@
 // Audio graph: two kit engines on separate buses, crossfaded by the kit switch,
-// into the beat repeater and a shared master limiter. Every hit goes to both engines so switching
+// into the make-it-cool flavour rack, the beat repeater and a shared master limiter. Every hit goes to both engines so switching
 // mid-pattern is seamless.
 
 import { createAcousticKit } from './acoustic.js';
 import { createElectronicKit } from './electronic.js';
 import { createRepeater } from './repeater.js';
+import { createCoolRack } from './cool.js';
 
 const FADE = 0.03; // seconds, kit crossfade time constant
 
@@ -20,7 +21,9 @@ export function createAudio() {
   limiter.attack.value = 0.003;
   limiter.release.value = 0.12;
   limiter.connect(ctx.destination);
-  const repeater = createRepeater(ctx, master, limiter);
+  const flavoured = ctx.createGain();
+  const cool = createCoolRack(ctx, master, flavoured);
+  const repeater = createRepeater(ctx, flavoured, limiter);
 
   const buses = {
     electronic: ctx.createGain(),
@@ -62,6 +65,9 @@ export function createAudio() {
       kit = name;
       applyKit();
     },
+    /** make it cool: on rolls a new flavour and returns its description */
+    setCool(on) { return on ? cool.enable() : cool.disable(); },
+    setBpm(bpm) { cool.setBpm(bpm); },
     /** Beat repeat event from repeatEvent() */
     repeat(event) { repeater.play(event); },
     clearRepeat() { repeater.clear(); },
